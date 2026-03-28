@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Archives - Aplikasi Pengarsipan</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        [x-cloak] { display: none !important; }
+    </style>
+</head>
+<body class="bg-gray-100" x-data="archivesApp()" x-init="init()">
+    <!-- Header -->
+    <header class="gradient-bg text-white shadow-lg">
+        <div class="container mx-auto px-4 py-6">
+            <h1 class="text-3xl font-bold">📁 Archives</h1>
+            <p class="text-sm opacity-80 mt-2">Aplikasi Pengarsipan Dokumen</p>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="container mx-auto px-4 py-8">
+        <!-- Stats -->
+        <div class="grid md:grid-cols-3 gap-6 mb-8">
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h3 class="text-lg font-semibold mb-2">📊 Total Arsip</h3>
+                <div class="text-3xl font-bold text-purple-600" x-text="stats.total_archives || 0">0</div>
+            </div>
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h3 class="text-lg font-semibold mb-2">💾 Total Ukuran</h3>
+                <div class="text-3xl font-bold text-blue-600" x-text="stats.total_size_mb || 0 + ' MB'">0 MB</div>
+            </div>
+            <div class="bg-white rounded-lg shadow-md p-6">
+                <h3 class="text-lg font-semibold mb-2">📂 Kategori</h3>
+                <div class="text-3xl font-bold text-green-600" x-text="Object.keys(stats.categories || {}).length">0</div>
+            </div>
+        </div>
+
+        <!-- Upload Section -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <h2 class="text-xl font-semibold mb-4">📤 Upload Arsip Baru</h2>
+            <form @submit.prevent="uploadFile" class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">File</label>
+                    <input 
+                        type="file" 
+                        x-ref="fileInput"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        required
+                    />
+                </div>
+                <div class="grid md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Judul</label>
+                        <input 
+                            type="text" 
+                            x-model="formData.title"
+                            placeholder="Judul dokumen"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        />
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">Kategori</label>
+                        <input 
+                            type="text" 
+                            x-model="formData.category"
+                            placeholder="Contoh: Keuangan, Legal, HR"
+                            class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        />
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Deskripsi</label>
+                    <textarea 
+                        x-model="formData.description"
+                        placeholder="Deskripsi dokumen..."
+                        rows="3"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    ></textarea>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Tags</label>
+                    <input 
+                        type="text" 
+                        x-model="formData.tags"
+                        placeholder="tag1, tag2, tag3 (comma-separated)"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                    />
+                </div>
+                <button 
+                    type="submit"
+                    :disabled="loading"
+                    class="px-6 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition disabled:opacity-50"
+                >
+                    <span x-show="!loading">📤 Upload</span>
+                    <span x-show="loading">⏳ Uploading...</span>
+                </button>
+            </form>
+        </div>
+
+        <!-- Search & Filter -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-8">
+            <div class="flex flex-col md:flex-row gap-4">
+                <input 
+                    type="text" 
+                    x-model="searchQuery"
+                    @input.debounce.500ms="searchArchives()"
+                    placeholder="🔍 Cari arsip (nama, judul, deskripsi, tags)..."
+                    class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                />
+                <select 
+                    x-model="categoryFilter"
+                    @change="searchArchives()"
+                    class="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                >
+                    <option value="">Semua Kategori</option>
+                    <template x-for="cat in uniqueCategories" :key="cat">
+                        <option :value="cat" x-text="cat"></option>
+                    </template>
+                </select>
+            </div>
+        </div>
+
+        <!-- Archives Grid -->
+        <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <template x-for="archive in archives" :key="archive.id">
+                <div class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
+                    <!-- File Icon -->
+                    <div class="text-4xl mb-3" x-text="getFileIcon(archive.mime_type)">📄</div>
+                    
+                    <!-- Metadata -->
+                    <h3 class="font-bold text-lg mb-2" x-text="archive.title || archive.filename"></h3>
+                    <p class="text-sm text-gray-600 mb-2" x-text="archive.filename"></p>
+                    <p class="text-sm text-gray-500 mb-3" x-text="truncate(archive.description, 80)"></p>
+                    
+                    <!-- Tags -->
+                    <div class="flex flex-wrap gap-2 mb-3">
+                        <template x-if="archive.category">
+                            <span class="px-2 py-1 bg-purple-100 text-purple-700 text-xs rounded-full" x-text="archive.category"></span>
+                        </template>
+                        <template x-for="tag in (archive.tags || '').split(',').slice(0, 3)" :key="tag">
+                            <span class="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full" x-text="tag.trim()"></span>
+                        </template>
+                    </div>
+                    
+                    <!-- File Info -->
+                    <div class="text-xs text-gray-500 mb-4">
+                        <span x-text="formatFileSize(archive.file_size)"></span> • 
+                        <span x-text="formatDate(archive.created_at)"></span>
+                    </div>
+                    
+                    <!-- Actions -->
+                    <div class="flex gap-2">
+                        <a 
+                            :href="`http://localhost:8001/download/${archive.id}`"
+                            class="flex-1 px-3 py-2 bg-blue-600 text-white text-center rounded-lg hover:bg-blue-700 transition text-sm"
+                            download
+                        >
+                            ⬇️ Download
+                        </a>
+                        <button 
+                            @click="deleteArchive(archive.id)"
+                            class="px-3 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition text-sm"
+                        >
+                            🗑️
+                        </button>
+                    </div>
+                </div>
+            </template>
+        </div>
+
+        <!-- Empty State -->
+        <div x-show="archives.length === 0 && !loading" class="text-center py-12">
+            <div class="text-6xl mb-4">📭</div>
+            <h3 class="text-xl font-semibold text-gray-600">Belum ada arsip</h3>
+            <p class="text-gray-500 mt-2">Upload dokumen pertama kamu!</p>
+        </div>
+
+        <!-- Loading State -->
+        <div x-show="loading" class="text-center py-12">
+            <div class="text-4xl mb-4">⏳</div>
+            <p class="text-gray-600">Loading...</p>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-gray-800 text-white py-6 mt-8">
+        <div class="container mx-auto px-4 text-center">
+            <p>© 2024 Archives App</p>
+            <p class="text-sm opacity-60 mt-2">Powered by FastAPI + Alpine.js</p>
+        </div>
+    </footer>
+
+    <!-- Toast Notification -->
+    <div 
+        x-show="toast.show" 
+        x-transition
+        class="fixed bottom-4 right-4 px-6 py-3 rounded-lg shadow-lg text-white"
+        :class="toast.type === 'success' ? 'bg-green-600' : 'bg-red-600'"
+    >
+        <span x-text="toast.message"></span>
+    </div>
+
+    <script>
+        function archivesApp() {
+            return {
+                // State
+                archives: [],
+                stats: {},
+                loading: false,
+                searchQuery: '',
+                categoryFilter: '',
+                uniqueCategories: [],
+                toast: { show: false, message: '', type: 'success' },
+                
+                // Form data
+                formData: {
+                    title: '',
+                    description: '',
+                    tags: '',
+                    category: ''
+                },
+
+                // API Base URL
+                API_URL: 'http://localhost:8001',
+
+                // Initialize
+                async init() {
+                    await this.fetchArchives();
+                    await this.fetchStats();
+                },
+
+                // Fetch archives
+                async fetchArchives() {
+                    this.loading = true;
+                    try {
+                        const params = {};
+                        if (this.searchQuery) params.search = this.searchQuery;
+                        if (this.categoryFilter) params.category = this.categoryFilter;
+                        
+                        const response = await axios.get(`${this.API_URL}/archives`, { params });
+                        this.archives = response.data.archives;
+                        
+                        // Extract unique categories
+                        this.uniqueCategories = [...new Set(
+                            this.archives
+                                .map(a => a.category)
+                                .filter(c => c)
+                        )];
+                    } catch (error) {
+                        this.showToast('Gagal mengambil data arsip', 'error');
+                        console.error(error);
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+
+                // Search archives
+                async searchArchives() {
+                    await this.fetchArchives();
+                },
+
+                // Fetch stats
+                async fetchStats() {
+                    try {
+                        const response = await axios.get(`${this.API_URL}/stats`);
+                        this.stats = response.data;
+                    } catch (error) {
+                        console.error('Failed to fetch stats:', error);
+                    }
+                },
+
+                // Upload file
+                async uploadFile() {
+                    const file = this.$refs.fileInput.files[0];
+                    if (!file) {
+                        this.showToast('Pilih file terlebih dahulu', 'error');
+                        return;
+                    }
+
+                    this.loading = true;
+                    
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    if (this.formData.title) formData.append('title', this.formData.title);
+                    if (this.formData.description) formData.append('description', this.formData.description);
+                    if (this.formData.tags) formData.append('tags', this.formData.tags);
+                    if (this.formData.category) formData.append('category', this.formData.category);
+
+                    try {
+                        await axios.post(`${this.API_URL}/upload`, formData, {
+                            headers: { 'Content-Type': 'multipart/form-data' }
+                        });
+                        this.showToast('Upload berhasil!', 'success');
+                        
+                        // Reset form
+                        this.formData = { title: '', description: '', tags: '', category: '' };
+                        this.$refs.fileInput.value = '';
+                        
+                        // Refresh data
+                        await this.fetchArchives();
+                        await this.fetchStats();
+                    } catch (error) {
+                        this.showToast('Upload gagal: ' + (error.response?.data?.detail || error.message), 'error');
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+
+                // Delete archive
+                async deleteArchive(id) {
+                    if (!confirm('Yakin ingin menghapus arsip ini?')) return;
+
+                    try {
+                        await axios.delete(`${this.API_URL}/archive/${id}`);
+                        this.showToast('Arsip dihapus', 'success');
+                        await this.fetchArchives();
+                        await this.fetchStats();
+                    } catch (error) {
+                        this.showToast('Gagal menghapus arsip', 'error');
+                    }
+                },
+
+                // Utility functions
+                getFileIcon(mimeType) {
+                    const icons = {
+                        'application/pdf': '📕',
+                        'image/': '🖼️',
+                        'video/': '🎬',
+                        'audio/': '🎵',
+                        'text/': '📝',
+                        'application/vnd.ms-excel': '📊',
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '📊',
+                    };
+                    
+                    for (const [type, icon] of Object.entries(icons)) {
+                        if (mimeType.startsWith(type)) return icon;
+                    }
+                    return '📄';
+                },
+
+                formatFileSize(bytes) {
+                    if (bytes < 1024) return bytes + ' B';
+                    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+                    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+                },
+
+                formatDate(dateString) {
+                    const date = new Date(dateString);
+                    return date.toLocaleDateString('id-ID', { 
+                        day: 'numeric', 
+                        month: 'short', 
+                        year: 'numeric' 
+                    });
+                },
+
+                truncate(text, length) {
+                    if (!text) return '';
+                    if (text.length <= length) return text;
+                    return text.substring(0, length) + '...';
+                },
+
+                showToast(message, type = 'success') {
+                    this.toast = { show: true, message, type };
+                    setTimeout(() => { this.toast.show = false; }, 3000);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
